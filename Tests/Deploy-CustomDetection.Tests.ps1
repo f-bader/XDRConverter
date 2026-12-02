@@ -158,7 +158,7 @@ queryText: DeviceEvents | where ActionType == "Test"
             $result.Action | Should -Be 'Created'
         }
 
-        It 'Should reject an incomplete account mapping from JSON input' {
+        It 'Should reject a domain-only account mapping from JSON input' {
             $testJson = @"
 {
     "id": "rule-81fb771a-c57e-41b8-9905-63dbf267c13f",
@@ -171,7 +171,7 @@ queryText: DeviceEvents | where ActionType == "Test"
             "severity": "informational",
             "tactics": [{ "tactic": "Execution" }],
             "entityMappings": {
-                "accounts": [{ "nameColumn": "AccountName" }],
+                "accounts": [{ "ntDomainColumn": "AccountDomain" }],
                 "hosts": [{ "deviceIdColumn": "DeviceId" }]
             }
         }
@@ -238,7 +238,7 @@ queryText: DeviceEvents | where ActionType == "Test"
             Should -Not -Invoke Invoke-MgGraphRequest -ModuleName XDRConverter
         }
 
-        It 'Should drop an incomplete account mapping from JSON input when -SkipIdentifierValidation is set' {
+        It 'Should drop a domain-only account mapping from JSON input when -SkipIdentifierValidation is set' {
             $testJson = @"
 {
     "id": "rule-81fb771a-c57e-41b8-9905-63dbf267c13f",
@@ -251,7 +251,7 @@ queryText: DeviceEvents | where ActionType == "Test"
             "severity": "informational",
             "tactics": [{ "tactic": "Execution" }],
             "entityMappings": {
-                "accounts": [{ "nameColumn": "AccountName" }],
+                "accounts": [{ "ntDomainColumn": "AccountDomain" }],
                 "hosts": [{ "deviceIdColumn": "DeviceId" }]
             }
         }

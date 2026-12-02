@@ -267,12 +267,10 @@
                             { "required": [ "aadUserIdColumn" ] },
                             { "required": [ "sidColumn" ] },
                             { "required": [ "upnColumn" ] },
-                            { "required": [ "nameColumn", "ntDomainColumn" ] },
-                            { "required": [ "nameColumn", "dnsDomainColumn" ] },
-                            { "required": [ "nameColumn", "upnSuffixColumn" ] }
+                            { "required": [ "nameColumn" ] }
                         ]
                     },
-                    "description": "Columns: aadUserIdColumn, dnsDomainColumn, nameColumn, ntDomainColumn, sidColumn, upnColumn, upnSuffixColumn. An account needs a key column, or a name column together with a domain column"
+                    "description": "Columns: aadUserIdColumn, dnsDomainColumn, nameColumn, ntDomainColumn, sidColumn, upnColumn, upnSuffixColumn. An account needs a user ID, SID, UPN or name. A name alone is accepted but may not uniquely identify an account"
                 },
                 "amazonResources": {
                     "type": "array",

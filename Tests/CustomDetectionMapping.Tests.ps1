@@ -383,11 +383,13 @@ Describe 'CustomDetection mapping helpers' {
                     @{ entityType = 'User'; entityIdentifier = 'InitiatingAccountName' }
                     @{ entityType = 'User'; entityIdentifier = 'AccountDomain' }
                 ) -WarningVariable w -WarningAction SilentlyContinue
-                $result.accounts.Count | Should -Be 1
+                $result.accounts.Count | Should -Be 2
                 $result.accounts[0].sidColumn | Should -Be 'AccountSid'
                 $result.accounts[0].ntDomainColumn | Should -Be 'AccountDomain'
                 $result.accounts[0].Contains('nameColumn') | Should -BeFalse
-                "$w" | Should -Match 'InitiatingAccountName'
+                $result.accounts[1].nameColumn | Should -Be 'InitiatingAccountName'
+                $result.accounts[1].Contains('sidColumn') | Should -BeFalse
+                @($w).Count | Should -Be 0
             }
         }
 
@@ -415,11 +417,18 @@ Describe 'CustomDetection mapping helpers' {
             }
         }
 
-        It 'Drops a user mapping that carries only a name column and warns' -ForEach @(
+        It 'Preserves a legacy name-only account accepted by Graph' -ForEach @(
             @{ Identifier = 'AccountName' }
             @{ Identifier = 'initiatingAccountName' }
-            @{ Identifier = 'AccountDomain' }
         ) {
+            InModuleScope XDRConverter -Parameters @{ Identifier = $Identifier } {
+                $result = ConvertTo-CustomDetectionEntityMappings -ImpactedEntities @(@{ entityType = 'User'; entityIdentifier = $Identifier })
+                $result.accounts[0].nameColumn | Should -BeExactly ($Identifier.Substring(0, 1).ToUpper() + $Identifier.Substring(1))
+            }
+        }
+
+        It 'Drops a legacy domain-only account with a warning' {
+            $Identifier = 'AccountDomain'
             InModuleScope XDRConverter -Parameters @{ Identifier = $Identifier } {
                 $result = ConvertTo-CustomDetectionEntityMappings -ImpactedEntities @(
                     @{ entityType = 'Machine'; entityIdentifier = 'DeviceId' }
@@ -661,17 +670,17 @@ Describe 'CustomDetection mapping helpers' {
             }
         }
 
-        It 'Rejects an explicit account mapping without a key column' {
+        It 'Rejects an explicit domain-only account mapping' {
             InModuleScope XDRConverter {
-                { ConvertTo-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ nameColumn = 'AccountName' }) } } | Should -Throw '*aadUserIdColumn*'
+                { ConvertTo-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ ntDomainColumn = 'AccountDomain' }) } } | Should -Throw '*aadUserIdColumn*'
             }
         }
 
         It 'Drops an incomplete explicit account mapping with a warning when validation is skipped' {
             InModuleScope XDRConverter {
-                $result = ConvertTo-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ nameColumn = 'AccountName' }); hosts = @(@{ deviceIdColumn = 'DeviceId' }) } -SkipIdentifierValidation -WarningVariable w -WarningAction SilentlyContinue
+                $result = ConvertTo-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ ntDomainColumn = 'AccountDomain' }); hosts = @(@{ deviceIdColumn = 'DeviceId' }) } -SkipIdentifierValidation -WarningVariable w -WarningAction SilentlyContinue
                 $result.Keys | Should -Not -Contain 'accounts'
-                "$w" | Should -Match 'AccountName'
+                "$w" | Should -Match 'AccountDomain'
             }
         }
     }
@@ -920,7 +929,7 @@ Describe 'CustomDetection mapping helpers' {
 
         It 'Rejects an incomplete account mapping when identifier validation is requested' {
             InModuleScope XDRConverter {
-                { ConvertFrom-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ nameColumn = 'AccountName' }) } -ValidateIdentifiers } | Should -Throw '*aadUserIdColumn*'
+                { ConvertFrom-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ ntDomainColumn = 'AccountDomain' }) } -ValidateIdentifiers } | Should -Throw '*aadUserIdColumn*'
             }
         }
     }
