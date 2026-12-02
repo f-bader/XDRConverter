@@ -201,21 +201,20 @@ function ConvertTo-CustomDetectionEntityMappings {
         }
     }
 
-    # The API rejects an account mapping that has no key column and no name plus domain pair.
-    # Legacy input is dropped with a warning, which is what the API did with impactedAssets.
-    # Explicit input is an error unless validation is skipped.
+    #region Account identifiers
+    # Live Graph create/readback accepts name-only accounts. A domain alone still
+    # supplies no account identifier; keep that validation for every input format.
     if ($result.Contains('accounts')) {
         $dropIncomplete = ($PSCmdlet.ParameterSetName -eq 'ImpactedEntities') -or $SkipIdentifierValidation
         $complete = [System.Collections.Generic.List[object]]::new()
         foreach ($item in $result['accounts']) {
             $hasKeyColumn = $item.Contains('aadUserIdColumn') -or $item.Contains('sidColumn') -or $item.Contains('upnColumn')
-            $hasNameAndDomain = $item.Contains('nameColumn') -and ($item.Contains('ntDomainColumn') -or $item.Contains('dnsDomainColumn') -or $item.Contains('upnSuffixColumn'))
-            if ($hasKeyColumn -or $hasNameAndDomain) {
+            if ($hasKeyColumn -or $item.Contains('nameColumn')) {
                 $complete.Add($item)
                 continue
             }
             $columns = ($item.Keys | ForEach-Object { "$_ = $($item[$_])" }) -join ', '
-            $message = "Account mapping ($columns) needs aadUserIdColumn, sidColumn, upnColumn, or nameColumn together with a domain column."
+            $message = "Account mapping ($columns) needs aadUserIdColumn, sidColumn, upnColumn, or nameColumn."
             if (-not $dropIncomplete) {
                 throw $message
             }
@@ -227,6 +226,7 @@ function ConvertTo-CustomDetectionEntityMappings {
             $result['accounts'] = $complete
         }
     }
+    #endregion
 
     if ($result.Count -eq 0) {
         return $null

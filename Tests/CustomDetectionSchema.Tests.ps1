@@ -74,16 +74,17 @@ Describe 'CustomDetection schema' {
         (Test-Json -Json ($rule | ConvertTo-Json -Depth 5) -SchemaFile $script:SchemaFile -ErrorAction SilentlyContinue) | Should -BeTrue
     }
 
-    It 'Rejects an account mapping without a key column, as the converter does' {
+    It 'Rejects a domain-only account mapping, as the converter does' {
         $rule = $script:BaseRule.Clone()
-        $rule.entityMappings = @{ accounts = @(@{ nameColumn = 'AccountName' }) }
+        $rule.entityMappings = @{ accounts = @(@{ ntDomainColumn = 'AccountDomain' }) }
         (Test-Json -Json ($rule | ConvertTo-Json -Depth 5) -SchemaFile $script:SchemaFile -ErrorAction SilentlyContinue) | Should -BeFalse
         InModuleScope XDRConverter {
-            { ConvertTo-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ nameColumn = 'AccountName' }) } } | Should -Throw '*aadUserIdColumn*'
+            { ConvertTo-CustomDetectionEntityMappings -EntityMappings @{ accounts = @(@{ ntDomainColumn = 'AccountDomain' }) } } | Should -Throw '*aadUserIdColumn*'
         }
     }
 
     It 'Accepts an account mapping the API accepts' -ForEach @(
+        @{ Columns = @{ nameColumn = 'AccountName' } }
         @{ Columns = @{ sidColumn = 'AccountSid' } }
         @{ Columns = @{ aadUserIdColumn = 'AccountObjectId' } }
         @{ Columns = @{ upnColumn = 'AccountUpn' } }

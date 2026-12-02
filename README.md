@@ -10,6 +10,7 @@ The XDRConverter module provides cmdlets to work with Microsoft Defender XDR cus
 
 | Cmdlet | Description |
 | --- | --- |
+| `ConvertFrom-SentinelAnalyticsRule` | Converts Sentinel Scheduled and NRT YAML/ARM rules to custom detections, reporting capability gaps |
 | `ConvertTo-CustomDetectionJson` | Converts YAML detection rules to JSON format |
 | `ConvertTo-CustomDetectionYaml` | Converts JSON detection rules to YAML format (schema-compliant) |
 | `Deploy-CustomDetection` | Deploys detection rules to Defender XDR via Microsoft Graph API |
@@ -44,6 +45,64 @@ Copy-Item -Path .\src -Destination "$PROFILE\..\Modules\XDRConverter" -Recurse
 ---
 
 ## Cmdlet Reference
+
+### ConvertFrom-SentinelAnalyticsRule
+
+Converts Sentinel analytics rules to the existing XDRConverter YAML format or Graph JSON. The cmdlet is available on normal module import and runs offline. It accepts Sentinel YAML, individual ARM rule resources, arrays of rules and ARM templates containing `Microsoft.SecurityInsights/alertRules` or `Microsoft.OperationalInsights/workspaces/providers/alertRules` resources. Supported kinds are `Scheduled` and `NRT`.
+
+```powershell
+ConvertFrom-SentinelAnalyticsRule -InputFile .\sentinel.yaml -OutputFile .\detection.yaml -WarningVariable conversionWarnings
+ConvertFrom-SentinelAnalyticsRule -InputFile .\export.json -OutputFolder .\detections -OutputFormat Json
+Get-Content .\sentinel.yaml -Raw | ConvertFrom-Yaml | ConvertFrom-SentinelAnalyticsRule
+```
+
+| Parameter | Description |
+| --- | --- |
+| `InputFile` | Sentinel `.yaml`, `.yml` or `.json` file; mutually exclusive with `InputObject` |
+| `InputObject` | Parsed YAML rule, ARM resource, template or array; accepts pipeline input |
+| `OutputFormat` | `Yaml` (default) or `Json` |
+| `OutputFile` | Write exactly one rule; cannot be combined with `OutputFolder` |
+| `OutputFolder` | Write one file per source GUID, creating the folder if needed; duplicate GUIDs are rejected |
+| `EntityMappingOverrides` | Dictionary keyed by the zero-based source `entityMappings` index. Each value replaces that entity with an explicit XDR mapping; review warnings and disabled output are retained |
+
+Without a destination, each converted rule is returned as a separate string. Files at the chosen destination are replaced, as with the existing conversion cmdlets. All input rules are converted before writing, so malformed input or `-WarningAction Stop` does not leave a partially converted batch. I/O errors can still interrupt file writing.
+
+The converter preserves the source GUID, KQL and supported alert settings. ARM instance IDs take precedence over template metadata; normal exported `concat(...)` resource names with a literal GUID are recognized. Other ARM expressions are not evaluated. Supply resolved values when rule properties use expressions. The converter does not require SentinelARConverter.
+
+| Source behavior | Conversion |
+| --- | --- |
+| Name, description, severity, enabled state | Mapped directly. Missing enabled state defaults to disabled |
+| Scheduled frequency and query period | Converted to explicit ISO 8601 `frequency` and `lookback`, including YAML values such as `6h`. Data-source eligibility still needs verification |
+| NRT | `PT0S`, without lookback. Continuous-query eligibility is reported for review |
+| Tactics and flat technique/sub-technique lists | `techniques`, `relevantTechniques` and `subTechniques` are combined and assigned to source tactics supported by the existing XDR map; unmatched values reported |
+| Entity mappings | Explicit identifier translation for Account, Host, IP, URL, AzureResource, CloudApplication, DNS, File, RegistryKey, RegistryValue, SecurityGroup, Mailbox, MailCluster and MailMessage. Repeated entities remain separate; name-only accounts are retained with a weak-identity warning |
+| Legacy `FullName` | Existing same-entity identifiers take precedence. Account columns ending in `UserPrincipalName` or `Upn` use `upnColumn` with an inference warning; other FullName values fall back to `nameColumn` with an ambiguity warning. Host FullName falls back to `nameColumn` with a review warning |
+| Dynamic alert title and description | Supported `{{column}}` formats preserved, with up to three distinct columns per field |
+| Custom details | Up to 20 name-to-column pairs preserved |
+| `AlertPerResult` | `alertPerEvent` |
+| Scheduled `SingleAlert` (also the Sentinel default when absent) | `singleAlert` with `isExcludedFromIncidentCorrelation: true`. This changes incident correlation and produces a disabled draft |
+| NRT `SingleAlert` | CUD rejects this combination. Emit a disabled `alertPerEvent` draft and warn that aggregation could not be preserved |
+
+One consolidated warning per rule distinguishes `UnsupportedCapability`, `ApiUnavailable`, `ConverterGap`, `BehaviorChange`, `TargetValidation`, `SourceValidation`, `UnmappedSource`, `ConversionScope`, `BestEffort`, `AmbiguousMapping`, `WeakIdentity` and `MappingOverride`. It lists nondefault trigger thresholds, enabled suppression, delayed activation, dynamic severity/tactic/other overrides, incident creation suppression, incident grouping/reopening, unmapped entities, automation references and unknown source properties when applicable. Disabled suppression and disabled incident-grouping settings do not cause loss warnings. Template provenance (`version`, `status`, `metadata`, tags, author and template IDs) and `requiredDataConnectors` are omitted without a warning.
+
+`ConverterGap` is reserved for an unimplemented transformation to an established Graph representation: automatic FileHash Algorithm/Value conversion, combining RegistryKey Hive/Key columns, or translating CloudApplication SaasId. Known missing Graph entity fields use `ApiUnavailable`; uncertain object-ID equivalence uses `AmbiguousMapping`. Unknown source properties, identifiers and entity types use `UnmappedSource` without claiming an endpoint limitation. Domain-only accounts use `SourceValidation`, explicit override omissions use `MappingOverride`, and separate automation resources use `ConversionScope`. MITRE lookup mismatches and inapplicable NRT schedule values use `TargetValidation`; an unmatched MITRE entry does not establish that Graph rejects it.
+
+Any conversion loss, inferred or weak identity, explicit mapping override, or detected query dependency needing adaptation disables the output, even when the source was enabled. Informational schedule and NRT eligibility notices alone preserve the source enabled state. Warnings are separate from the rule payload and can be captured with `-WarningVariable`; `-WarningAction Stop` stops before output on any warning.
+
+Bracketed GUID references in alert descriptions are unwrapped with a warning because the existing XDRConverter consumers interpret them as identity tags. The reference text remains, and the original rule description is retained. This keeps JSON deployment and output filenames tied to the source rule GUID.
+
+Review the draft before enabling or passing it to `Deploy-CustomDetection`. The converter preserves KQL without execution or a full dependency analysis: verify table availability, scalar query result identifiers, workspace scoping, permissions, time-window semantics and actual alert behavior in the target environment. Column-name heuristics do not validate values. External automation absent from the source export cannot be discovered offline.
+
+For a verified SHA256 source column, replace just its source entity using an explicit mapping. The index refers to the source array, not the output collection. This example assumes the source FileHash is at index 4:
+
+```powershell
+$overrides = @{ 4 = @{ files = @(@{ sha256Column = 'TargetBinarySHA256' }) } }
+ConvertFrom-SentinelAnalyticsRule -InputFile .\sentinel.yaml -EntityMappingOverrides $overrides -OutputFile .\detection.yaml
+```
+
+The same override format supports all 17 existing Graph collections, including process image hashes, Amazon resource IDs, Google Cloud full resource names and OAuth application IDs. It replaces only the selected source entity and reports source columns the override does not retain. Overrides apply to every rule passed to that invocation; convert unrelated rules separately. Invalid indexes, unknown Graph fields and empty mappings are rejected. No hash algorithm is guessed from a column name, and no query columns are created. Domain-only accounts remain invalid. `Host.AzureID` is not automatically treated as a Defender device ID; account/application GUIDs are not interchangeable. UI-only fields, TeamsMessage and AI agent remain explicit capability gaps until a corresponding Graph mapping is established.
+
+Capability boundaries follow the [Graph beta detection contract](https://learn.microsoft.com/en-us/graph/api/resources/security-detectionrule?view=graph-rest-beta) used by deployment. Portal features can precede API support: [CUD incident grouping](https://learn.microsoft.com/en-us/defender-xdr/custom-detection-rules) is distinct from [exclusion from incident correlation](https://learn.microsoft.com/en-us/graph/api/resources/security-incidentconfiguration?view=graph-rest-beta), which still creates incidents. Mapping a file successfully does not establish equivalent detection behavior.
 
 ### ConvertTo-CustomDetectionJson
 
@@ -402,7 +461,7 @@ The Graph API deprecated several `detectionRule` properties and removes them on 
 
 ### Legacy entity identifiers
 
-Each `impactedEntities` entry becomes one column in the matching `entityMappings` collection. The column value is the identifier name with its first letter upper-cased, so `deviceId` becomes `DeviceId`. Entries whose identifiers share a prefix, such as `accountSid` and `accountDomain`, merge into one item. A different prefix, such as `initiatingAccountName`, starts another item, so the order of the entries does not matter. An account item needs `aadUserIdColumn`, `sidColumn`, `upnColumn`, or `nameColumn` together with a domain column. A legacy item that ends up with only a name or only a domain is dropped with a warning, which matches what the API did with the legacy property. An explicit `entityMappings.accounts` item with the same gap is an error, or a warning with `-SkipIdentifierValidation`.
+Each `impactedEntities` entry becomes one column in the matching `entityMappings` collection. The column value is the identifier name with its first letter upper-cased, so `deviceId` becomes `DeviceId`. Entries whose identifiers share a prefix, such as `accountSid` and `accountDomain`, merge into one item. A different prefix, such as `initiatingAccountName`, starts another item, so the order of the entries does not matter. An account item needs `aadUserIdColumn`, `sidColumn`, `upnColumn`, or `nameColumn`. Live Graph create/update/readback on 2026-12-02 confirmed name-only accounts are accepted; a name alone can still be ambiguous. A domain-only legacy item is dropped with a warning. A domain-only explicit mapping is rejected, or dropped with a warning under `-SkipIdentifierValidation`. Sentinel conversion warns and disables drafts with name-only accounts for review.
 
 | entityType | entityIdentifier | Collection and column |
 | --- | --- | --- |
@@ -545,6 +604,15 @@ Connect-MgGraph -Scopes 'CustomDetections.ReadWrite.All'
 ```
 
 ## Changelog
+
+### 2.2.0
+
+- Add `ConvertFrom-SentinelAnalyticsRule` for offline conversion of Sentinel Scheduled/NRT YAML and ARM rules to XDR YAML or JSON.
+- Report capability gaps in one warning per rule and disable drafts when source behavior cannot be preserved.
+- Support pipeline input and batch output named by the source GUID, reusing existing Graph serialization and validation.
+- Preserve name-only accounts, add visible FullName fallbacks, mailbox aliases, mail clusters, top-level sub-techniques and explicit per-entity mapping overrides. Keep ambiguous and unsupported mappings in review warnings.
+- Accept name-only accounts throughout serialization, deployment and the editor schema, following successful Graph create/update/readback on 2026-12-02. Domain-only accounts remain invalid.
+- Distinguish converter limitations, endpoint limitations, source validation and explicit override omissions in review warnings. Ignore `requiredDataConnectors` as source metadata.
 
 ### 2.1.0
 

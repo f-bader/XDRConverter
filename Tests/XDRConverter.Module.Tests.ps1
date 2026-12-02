@@ -22,6 +22,7 @@ Describe 'XDRConverter Module' {
 
             $exportedFunctions | Should -Contain 'ConvertTo-CustomDetectionJson'
             $exportedFunctions | Should -Contain 'ConvertTo-CustomDetectionYaml'
+            $exportedFunctions | Should -Contain 'ConvertFrom-SentinelAnalyticsRule'
             $exportedFunctions | Should -Contain 'Deploy-CustomDetection'
             $exportedFunctions | Should -Contain 'Get-CustomDetection'
             $exportedFunctions | Should -Contain 'Get-CustomDetectionIdByDetectorId'
@@ -30,8 +31,7 @@ Describe 'XDRConverter Module' {
             $exportedFunctions | Should -Contain 'Remove-CustomDetection'
             $exportedFunctions | Should -Contain 'Test-CustomDetectionMitreTechnique'
 
-            # Should only have 9 exported functions
-            $exportedFunctions.Count | Should -Be 9
+            $exportedFunctions.Count | Should -Be 10
         }
 
         It 'Should require powershell-yaml module' {
